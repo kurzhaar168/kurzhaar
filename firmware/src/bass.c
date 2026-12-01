@@ -65,7 +65,8 @@ static struct {
     uint8_t cc;                                  /* cutoff CC 74, resonance CC 71: 0 off, 1 in, 2 out, 3 in + out */
     int8_t offset10;                             /* timing offset, 0.1 ms: + plays early */
     int8_t oct;                                  /* the keyboard's octave */
-} glo = {1200u, 54u, 3u, 0u, 0u, 1u, 1u, 0, 0};
+    uint8_t tie;                                 /* live record: 0 none (a press is one step), 1 hold (a held key or note ties) */
+} glo = {1200u, 54u, 3u, 0u, 0u, 1u, 1u, 0, 0, 0u};
 
 /* ======================================================================= audio interrupt */
 static be_t eng;
@@ -104,6 +105,7 @@ static volatile uint32_t oq_w, oq_r;
 
 static volatile int32_t play_idx = -1;           /* the step playing (index in the pattern) */
 static volatile uint32_t play_gen;               /* moves on every step */
+static volatile uint32_t play_at;                /* the sample that step started at (the hold's grace: a_play_step) */
 static volatile uint32_t a_running;
 static uint32_t ppos;                            /* the pattern's position */
 static uint8_t a_spp;                            /* a Song Position came since the last transport message */
@@ -169,6 +171,17 @@ static void a_all_off(void)
     be_all_off(&eng);
 }
 
+/* A tie holds the note before it. A note (or tie) whose next step is a TIE must still be sounding when that step
+ * starts, and the tie then ends it by its own gate: so its off waits 2 steps (longer than any swing gap) and the tie
+ * sets it. (Before, a note's off, at most 97 % of its step, always came first and the ties were silent.) */
+static int tie_follows(const seq_pat_t *p, uint32_t idx)
+{
+    seq_step_t n;
+    if (next_pat != 0xFFu && (clk.step + 1) % (int32_t)(96u / clk.tps) == 0) return 0;   /* the next bar is another pattern */
+    n = p->s[(idx + 1u) % (p->len ? p->len : 1u)];
+    return (n.flags & SEQ_ON) && (n.flags & SEQ_TIE);
+}
+
 static void a_play_step(uint32_t at)             /* a step starts at sample `at` */
 {
     static const float GATE[4] = {0.25f, 0.5f, 0.75f, 0.97f};
@@ -186,11 +199,12 @@ static void a_play_step(uint32_t at)             /* a step starts at sample `at`
     ppos++;
     play_idx = (int32_t)idx;
     play_gen++;
+    play_at = at;
     st = p->s[idx];
     if (!(st.flags & SEQ_ON)) return;
     if (st.flags & SEQ_TIE) {                    /* hold the note that sounds into this step */
         if (seq_note_on && seq_note_slot >= 0 && off_n[seq_note_slot] == seq_note_on)
-            off_s[seq_note_slot] = at + (uint32_t)(GATE[seq_gate(&st)] * len);
+            off_s[seq_note_slot] = at + (uint32_t)((tie_follows(p, idx) ? 2.0f : GATE[seq_gate(&st)]) * len);
         return;
     }
     note = (uint32_t)seq_note(&key, &st) & 127u;
@@ -202,8 +216,9 @@ static void a_play_step(uint32_t at)             /* a step starts at sample `at`
     for (k = 0; k < 4u; k++)
         if (!off_n[k]) {
             off_n[k] = (uint8_t)note;
-            off_s[k] = at + (uint32_t)((st.flags & SEQ_SLIDE ? 1.5f : GATE[seq_gate(&st)]) * len);   /* a slide ends
-                                                         after the next step starts, at any swing (max: half a step) */
+            off_s[k] = at + (uint32_t)((tie_follows(p, idx) ? 2.0f : st.flags & SEQ_SLIDE ? 1.5f : GATE[seq_gate(&st)]) * len);
+                                                        /* a slide ends after the next step starts, at any swing (max:
+                                                         * half a step); a tie follows: the tie ends it (see tie_follows) */
             seq_note_on = (uint8_t)note;
             seq_note_slot = (int8_t)k;
             break;
@@ -365,7 +380,7 @@ typedef struct { const char *label; uint8_t type, fmt; float min, max, step; uin
 #define PF(lbl, fld, ty, fm, mn, mx, st) {lbl, ty, fm, mn, mx, st, (uint16_t)offsetof(be_patch_t, fld)}
 enum { A_ROOT, A_SCALE, A_KEYS, A_TRANSP, A_TEMPO, A_SWING, A_RATE, A_OFFSET, A_MIDICH, A_CLOCK, A_NOTESOUT, A_CC,
        A_L1RATE, A_L2RATE,
-       A_ST_NOTE, A_ST_OCT, A_ST_GATE, A_ST_ACCSLD, A_PT_LEN, A_PT_ROT, A_LOWCUT };
+       A_ST_NOTE, A_ST_OCT, A_ST_GATE, A_ST_ACCSLD, A_PT_LEN, A_PT_ROT, A_LOWCUT, A_TIE };
 #define PA(lbl, id) {lbl, T_APP, 0, 0.0f, 0.0f, 0.0f, (uint16_t)(id)}
 enum {                                           /* the parameters, by name (indices into PRM) */
     P_ENVAMT, P_FDEC, P_ACCENT, P_GLIDE, P_WAVE, P_PW, P_OSC2, P_DETUNE, P_SEMI, P_SUB, P_SUBOCT, P_NOISE,
@@ -374,7 +389,7 @@ enum {                                           /* the parameters, by name (ind
     P_GMODE, P_VELO, P_DRIVE, P_SAT, P_ANALOG, P_LEVEL, P_BCOMP, P_POLES, P_LOWCUT,
     P_VMIX, P_VDECAY, P_VTONE, P_VLOWCUT,
     P_ROOT, P_SCALE, P_KEYS, P_TRANSP, P_TEMPO, P_SWING, P_RATE, P_OFFSET, P_MIDICH, P_CLOCK, P_NOTESOUT, P_CC,
-    P_ST_NOTE, P_ST_OCT, P_ST_GATE, P_ST_ACCSLD, P_PT_LEN, P_PT_ROT, P_NONE
+    P_ST_NOTE, P_ST_OCT, P_ST_GATE, P_ST_ACCSLD, P_PT_LEN, P_PT_ROT, P_TIE, P_NONE
 };
 static const prm_t PRM[] = {
     PF("ENV AMT", fenv_amt, T_LIN, F_OCT, -4.0f, 8.0f, 0.1f), PF("DECAY", f_d, T_LOG, F_TIME, 0.005f, 4.0f, 0.125f),
@@ -405,6 +420,7 @@ static const prm_t PRM[] = {
     PA("SWING", A_SWING), PA("STEP", A_RATE), PA("OFFSET", A_OFFSET), PA("MIDI CH", A_MIDICH), PA("CLOCK", A_CLOCK),
     PA("NOTES", A_NOTESOUT), PA("CC", A_CC), PA("NOTE", A_ST_NOTE), PA("OCTAVE", A_ST_OCT),
     PA("GATE", A_ST_GATE), PA("ACC/SLD", A_ST_ACCSLD), PA("LENGTH", A_PT_LEN), PA("ROTATE", A_PT_ROT),
+    PA("TIE", A_TIE),
 };
 
 enum { PG_HOME, PG_EDIT, PG_ENV, PG_LFO, PG_FX, PG_SEL, PG_GLO, PG_SEQ, PG_N };
@@ -413,6 +429,7 @@ enum { G_NONE, G_OSC, G_MIX, G_FILTER, G_FENV, G_AENV, G_LFO1, G_LFO2, G_LFOSET,
 typedef struct { const char *name; uint8_t gfx; uint8_t p[4]; } page_t;
 static const page_t PAGES0[] = {
     {"PERFORM", G_NONE, {P_ENVAMT, P_FDEC, P_ACCENT, P_GLIDE}},
+    {"RECORD", G_NONE, {P_TIE, P_NONE, P_NONE, P_NONE}},
     {"OSC", G_OSC, {P_WAVE, P_PW, P_OSC2, P_DETUNE}}, {"MIX", G_MIX, {P_SEMI, P_SUB, P_SUBOCT, P_NOISE}},
     {"FILTER", G_FILTER, {P_CUTOFF, P_RES, P_ENVAMT, P_KEYTRK}}, {"FILT ENV", G_FENV, {P_FA, P_FDEC, P_FS, P_FR}},
     {"AMP ENV", G_AENV, {P_AA, P_AD, P_AS, P_AR}},
@@ -426,8 +443,8 @@ static const page_t PAGES0[] = {
     {"ABOUT", G_ABOUT, {P_NONE, P_NONE, P_NONE, P_NONE}},
     {"STEP", G_NONE, {P_ST_NOTE, P_ST_OCT, P_ST_GATE, P_ST_ACCSLD}}, {"PATTERN", G_NONE, {P_PT_LEN, P_PT_ROT, P_TRANSP, P_SWING}},
 };
-static const uint8_t PG_FIRST[PG_N] = {0, 1, 3, 6, 10, 13, 14, 17};  /* each page button's first page in PAGES0 */
-static const uint8_t PG_COUNT[PG_N] = {1, 2, 3, 4, 3, 1, 3, 2};
+static const uint8_t PG_FIRST[PG_N] = {0, 2, 4, 7, 11, 14, 15, 18};  /* each page button's first page in PAGES0 */
+static const uint8_t PG_COUNT[PG_N] = {2, 2, 3, 4, 3, 1, 3, 2};
 
 /* ======================================================================= the interface's state */
 static struct {
@@ -546,6 +563,7 @@ static void prm_text(uint32_t id, char *b)
     case A_MIDICH: if (glo.midi_ch) { p = s_cat(p, "CH "); s_int(p, glo.midi_ch); } else s_cat(p, "OMNI"); break;
     case A_CLOCK: s_cat(p, glo.clock == 0u ? "AUTO" : glo.clock == 1u ? "INT" : "EXT"); break;
     case A_NOTESOUT: s_cat(p, glo.notes_out ? "ON" : "OFF"); break;
+    case A_TIE: s_cat(p, glo.tie ? "HOLD" : "NONE"); break;
     case A_CC: { static const char *const C[4] = {"OFF", "IN", "OUT", "IN+OUT"}; s_cat(p, C[glo.cc & 3u]); } break;
     case A_LOWCUT: s_cat(p, ui_patch.hpf < 1.0f ? "OFF" : ui_patch.hpf < 25.0f ? "20Hz" : "30Hz"); break;
     case A_ST_NOTE: { seq_step_t *s = sel_step();
@@ -623,6 +641,7 @@ static void prm_turn(uint32_t id, int32_t d)
     case A_MIDICH: { int32_t c = (int32_t)glo.midi_ch + d; glo.midi_ch = (uint8_t)(c < 0 ? 0 : c > 16 ? 16 : c); } break;
     case A_CLOCK: { int32_t c = (int32_t)glo.clock + d; glo.clock = (uint8_t)(c < 0 ? 0 : c > 2 ? 2 : c); dirty |= D_HDR; } break;
     case A_NOTESOUT: glo.notes_out = d > 0; break;
+    case A_TIE: glo.tie = d > 0; break;
     case A_CC: { int32_t c = (int32_t)glo.cc + d; glo.cc = (uint8_t)(c < 0 ? 0 : c > 3 ? 3 : c); } break;
     case A_LOWCUT: { float h = ui_patch.hpf; h = d > 0 ? (h < 1.0f ? 20.0f : 30.0f) : (h > 25.0f ? 20.0f : 0.0f); ui_patch.hpf = h; patch_touched(); } break;
     case A_ST_NOTE: case A_ST_OCT: case A_ST_GATE: case A_ST_ACCSLD: {
@@ -1207,6 +1226,45 @@ static void write_step(int32_t i, int32_t deg, int32_t oct, int32_t chrom_midi, 
     ui.last_deg = s.deg; ui.last_oct = s.oct;
 }
 
+/* HOLD TO TIE. In live record a key that stays down keeps its note: the step it started in is written as always, and
+ * each step the sequencer plays while the key is still down is written as a TIE (which tie_follows makes audible).
+ * The main loop sees the steps through play_gen, which the interrupt moves once a step. */
+static int32_t hold_k = -1;                      /* the FM-1 key held in live record (-1: none) */
+static int32_t hold_m = -1;                      /* or the MIDI note held (-1: none); its note-off ends the hold (midi_in) */
+static int32_t hold_start, hold_idx;             /* its step, and the last step written */
+static uint32_t hold_gen, hold_pat;              /* play_gen then, and the pattern */
+
+static void play_pos(uint32_t *gen, int32_t *idx) /* the step playing and its count, from the same step */
+{
+    uint32_t g;
+    int32_t i;
+    do { g = play_gen; i = play_idx; } while (g != play_gen);
+    *gen = g; *idx = i;
+}
+
+static void hold_poll(uint32_t kh)               /* main loop, once a pass after the keys (kh: the keys down) */
+{
+    uint32_t g, n, len, i;
+    int32_t idx;
+    if (hold_k < 0 && hold_m < 0) return;
+    if (!glo.tie || !ui.rec || !a_running || cur_pat != hold_pat || (hold_k >= 0 && !((kh >> hold_k) & 1u))) { hold_k = hold_m = -1; return; }
+    play_pos(&g, &idx);
+    n = g - hold_gen;
+    if (!n) return;
+    if ((int32_t)(aS - play_at) < (int32_t)(0.04f * clk.fs)) return;   /* the step playing has barely started: a tap
+                                                    released in its first 40 ms must not spill into it (a_play_step) */
+    len = pat()->len ? pat()->len : 1u;
+    if (idx < 0 || ((uint32_t)hold_idx + n) % len != (uint32_t)idx) { hold_k = hold_m = -1; return; }   /* the position jumped */
+    for (i = 1; i <= n; i++) {                   /* each step played since (a slow pass fills every one) */
+        uint32_t j = ((uint32_t)hold_idx + i) % len;
+        if ((int32_t)j == hold_start) { hold_k = hold_m = -1; return; }   /* once round to the start: never over its note */
+        pat()->s[j].flags = SEQ_ON | SEQ_TIE;
+        hold_idx = (int32_t)j;
+        hold_gen++;
+        dirty |= D_MID;
+    }
+}
+
 static void key_down(uint32_t k, uint32_t held_btns)
 {
     int32_t w = seq_white_index(k), b = seq_black_index(k);
@@ -1251,10 +1309,16 @@ static void key_down(uint32_t k, uint32_t held_btns)
             return;
         }
         if (ui.rec && a_running && play_idx >= 0) {   /* live record: into the step playing now */
-            snapshot();
-            if (key.chromatic) write_step(play_idx, 0, 0, note, 0);
-            else write_step(play_idx, w - key.transpose, glo.oct + 1, -1, 0);
-            dirty |= D_MID;
+            uint32_t g;
+            int32_t i;
+            play_pos(&g, &i);
+            if (i >= 0) {
+                snapshot();
+                if (key.chromatic) write_step(i, 0, 0, note, 0);
+                else write_step(i, w - key.transpose, glo.oct + 1, -1, 0);
+                if (glo.tie) { hold_k = (int32_t)k; hold_m = -1; hold_start = hold_idx = i; hold_gen = g; hold_pat = cur_pat; }   /* keep it while held */
+                dirty |= D_MID;
+            }
         }
         ui.live_note[k] = (uint8_t)note;
         live_note((uint32_t)note, 100);
@@ -1294,7 +1358,10 @@ static void tap(uint32_t b)
     case BTN_LFO: go_page(PG_LFO); break;
     case BTN_EDIT: go_page(PG_EDIT); break;
     case BTN_GLO: go_page(PG_GLO); break;
-    case BTN_HOME: ui.page = PG_HOME; ui.sub = 0; ui.sel = -1; dirty |= D_MID | D_KNOB | D_INFO; break;
+    case BTN_HOME:
+        if (ui.page == PG_HOME) ui.sub = (uint8_t)((ui.sub + 1u) % PG_COUNT[PG_HOME]);   /* PERFORM, RECORD */
+        else { ui.page = PG_HOME; ui.sub = 0; }
+        ui.sel = -1; dirty |= D_MID | D_KNOB | D_INFO; break;
     case BTN_SEQ:
         if (ui.page != PG_SEQ) { ui.page = PG_SEQ; ui.sub = ui.sel >= 0 ? 0 : 1; }
         else ui.sub ^= 1u;
@@ -1421,6 +1488,7 @@ static void panel(void)
         if (((kprev & ~kh) >> k) & 1u) key_up(k);
     }
     kprev = kh;
+    hold_poll(kh);
     if ((e = fm1_enc_take(ENC_SELECT)) != 0) { prm_turn(P_CUTOFF, accel(0, e)); { char t[20], *p = s_cat(t, "CUTOFF "); prm_text(P_CUTOFF, p); toast(t); } }
     if ((e = fm1_enc_take(ENC_ALGORITHM)) != 0) { prm_turn(P_RES, accel(1, e)); { char t[20], *p = s_cat(t, "RESONANCE "); prm_text(P_RES, p); toast(t); } }
     if ((e = fm1_enc_take(ENC_PRESETS)) != 0) {
@@ -1515,8 +1583,21 @@ static void midi_in(void)
         if (ty == 0xC0u) { select_patch(d1); continue; }   /* program change: the DAW picks the patch (1..32) */
         if (ty == 0x90u && d2) {
             midi_note(d1, d2, t);
-            if (ui.rec && a_running && play_idx >= 0) { snapshot(); write_step(play_idx, 0, 0, d1, d2 >= 100u ? SEQ_ACC : 0u); dirty |= D_MID; }
-        } else if (ty == 0x80u || ty == 0x90u) midi_note(d1, 0, t);
+            if (ui.rec && a_running) {           /* live record: into the step playing now, and held while the note is */
+                uint32_t g;
+                int32_t i;
+                play_pos(&g, &i);
+                if (i >= 0) {
+                    snapshot();
+                    write_step(i, 0, 0, d1, d2 >= 100u ? SEQ_ACC : 0u);
+                    if (glo.tie) { hold_k = -1; hold_m = (int32_t)d1; hold_start = hold_idx = i; hold_gen = g; hold_pat = cur_pat; }
+                    dirty |= D_MID;
+                }
+            }
+        } else if (ty == 0x80u || ty == 0x90u) {
+            midi_note(d1, 0, t);
+            if (hold_m == (int32_t)d1) hold_m = -1;   /* the held MIDI note let go: the hold ends */
+        }
     }
 }
 static void app_idle(void) { if (idle_ok) midi_in(); }
