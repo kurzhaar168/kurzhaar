@@ -442,6 +442,7 @@ static struct {
     uint32_t preview_off_at;
     uint8_t preview_note;
     uint32_t taps[4], ntaps;
+    uint8_t hold_bar;                            /* the SEQ page stays on its bar while playing (OCT, a step tapped) */
 } ui = {PG_HOME, 0, 0, 0, 0, 0, -1, 0, 0, "", 0, 0, {0}, {0}, {0}, 0, 0, 0, 0, {0}, 0};
 static uint32_t dirty = 0xFFu;                   /* 1 header, 2 middle, 4 info line, 8 knobs */
 #define D_HDR 1u
@@ -1233,6 +1234,7 @@ static void key_down(uint32_t k, uint32_t held_btns)
         snapshot();
         if (ui.sel == i) { seq_step_t x = *s; x.flags ^= SEQ_ON; *s = x; }
         else { ui.sel = i; ui.sub = 0; if (!(s->flags & SEQ_ON)) write_step(i, ui.last_deg, ui.last_oct, -1, 0); }
+        if (a_running) ui.hold_bar = 1;          /* (editing this bar: it stays on the screen) */
         if (s->flags & SEQ_ON) preview(seq_note(&key, s));
         dirty |= D_MID | D_INFO | D_KNOB;
         return;
@@ -1280,6 +1282,7 @@ static void tap(uint32_t b)
         if (ui.page == PG_SEQ) {
             int32_t bars = ((int32_t)pat()->len + 15) / 16, nb = (int32_t)ui.bar + d;
             ui.bar = (uint8_t)(nb < 0 ? 0 : nb >= bars ? bars - 1 : nb);
+            if (a_running) ui.hold_bar = 1;      /* (looking at a bar: it stays; SEQ or a new start follows again) */
             toast(ui.bar ? "BAR >" : "BAR 1");
             dirty |= D_MID;
         } else {
@@ -1296,6 +1299,7 @@ static void tap(uint32_t b)
     case BTN_GLO: go_page(PG_GLO); break;
     case BTN_HOME: ui.page = PG_HOME; ui.sub = 0; ui.sel = -1; dirty |= D_MID | D_KNOB | D_INFO; break;
     case BTN_SEQ:
+        ui.hold_bar = 0;
         if (ui.page != PG_SEQ) { ui.page = PG_SEQ; ui.sub = ui.sel >= 0 ? 0 : 1; }
         else ui.sub ^= 1u;
         dirty |= D_MID | D_KNOB | D_INFO;
@@ -1538,9 +1542,13 @@ static void app_main(void)
         cc_out();
         if (play_gen != last_gen) {              /* a step: move the playhead (a strip), or redraw if the lane scrolled */
             last_gen = play_gen;
+            if (ui.page == PG_SEQ && a_running && !ui.hold_bar && play_idx >= 0 && (uint32_t)play_idx / 16u != ui.bar) {
+                ui.bar = (uint8_t)((uint32_t)play_idx / 16u);   /* the SEQ page follows the bar playing */
+                dirty |= D_MID;
+            }
             if (!(dirty & D_MID)) { idle_ok = 1; if (!draw_playhead()) dirty |= D_MID; idle_ok = 0; }
         }
-        if (a_running != last_running) { last_running = a_running; dirty |= D_HDR | D_MID; }
+        if (a_running != last_running) { last_running = a_running; if (a_running) ui.hold_bar = 0; dirty |= D_HDR | D_MID; }
         if (ui.toast_until && fm1_ms >= ui.toast_until && !toast_shown) { toast_shown = 1; dirty |= D_INFO; }
         if (fm1_ms < ui.toast_until) toast_shown = 0;
         if (clk.ext && clk.have_ref && fm1_ms - t_hdr > 500u) dirty |= D_HDR;   /* the DAW's tempo, twice a second */

@@ -76,8 +76,23 @@ int main(void)
                 seq_key_t kk = {(uint8_t)(run % 12u), (uint8_t)sc2, 0, (int8_t)((int32_t)(run % 5u) - 2)};
                 seq_step_t first;
                 uint32_t changed;
+                p.len = 16;
                 seq_generate(&kk, &p, &rng);
                 CHECK(p.len == 16 && (p.s[0].flags & SEQ_ON) && (p.s[0].flags & SEQ_ACC), "generate: 16 steps, step 1 accented");
+                {   seq_pat_t q = p; uint32_t n, r2 = rng, ql = 1u + (run * 7u) % 64u;   /* any length: kept, in range */
+                    seq_key_t k0 = kk; k0.transpose = 0;
+                    q.len = (uint8_t)ql;
+                    seq_generate(&kk, &q, &r2);
+                    CHECK(q.len == ql, "generate: the length kept (%u, not %u)", q.len, ql);
+                    for (n = 0; n < SEQ_MAXLEN; n++) {
+                        if (!(q.s[n].flags & SEQ_ON)) continue;
+                        CHECK(n < ql, "generate: nothing past the end (step %u, length %u)", n + 1u, ql);
+                        CHECK(seq_chrom(&q.s[n]) == 0 && seq_note(&k0, &q.s[n]) >= 33 && seq_note(&k0, &q.s[n]) <= 59,
+                              "generate (length %u): in the scale, A1..B3 (%d)", ql, seq_note(&k0, &q.s[n]));
+                    }
+                    for (n = 16u; n + 8u < ql && n < 32u; n++)   /* bar 2's first half is bar 1's */
+                        if (n % 16u < 8u && n < ql - 3u) CHECK(memcmp(&q.s[n], &q.s[n - 16u], sizeof q.s[0]) == 0, "generate: bar 2 starts as bar 1 (step %u)", n + 1u);
+                }
                 for (i = 0; i < 16u; i++) {
                     if (!(p.s[i].flags & SEQ_ON)) continue;
                     on_total++;

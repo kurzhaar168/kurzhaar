@@ -51,3 +51,15 @@ Kurzhaar.
 "Felucca" and "Hügelton Instruments" are names of Hügelton Instruments; "M-VAVE", "FM-1", "SMK-37" and "MKE-P37"
 belong to their owners. Kurzhaar is an independent project, not made, endorsed or supported by Hügelton Instruments,
 by Dinghy's author or by M-VAVE.
+
+Moog, Minimoog, Roland, TB-303, SH-101, Sequential, Pro-One, u-he and Diva are trademarks of their owners, named
+in the docs only to describe a sound or a comparison; Kurzhaar is not affiliated with them.
+
+## The sound engine's methods
+
+The engine (`firmware/engine/`) is written for Kurzhaar; no code in it is taken from another project. It uses
+published, textbook methods: polyBLEP band-limited oscillators; a four-pole transistor-ladder model with tanh stages,
+solved as a zero-delay-feedback (topology-preserving) filter; tanh soft saturation; half-band FIR decimators designed
+by `tools/gen_halfband.py` (SciPy); and a reverb of two Schroeder allpass diffusers into a four-line feedback delay
+network with a Householder matrix and one-pole damping. The maths helpers (`be_math.h`) are our own polynomial and
+continued-fraction approximations.

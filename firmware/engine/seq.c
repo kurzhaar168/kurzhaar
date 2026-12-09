@@ -113,6 +113,46 @@ static int32_t deg_near(const seq_key_t *k, int32_t semis)   /* the scale degree
     return best;
 }
 
+/* A line longer than a bar is a phrase made of its first bar: the bar again, bars 2 and 4 answering it with a change or
+ * two in their second half, and the last step or so before the loop turning back to the root. A line of a bar or less
+ * just turns back. Any length (1..64): a bar cut short is the bar's start. */
+static void phrase(const seq_key_t *k, seq_pat_t *p, uint32_t len, uint32_t *rng)
+{
+    const int32_t fifth = deg_near(k, 7), third = deg_near(k, 3);
+    const int32_t LEAD[3][2] = {{deg_near(k, 10), 0}, {1, 1}, {fifth, 1}};   /* the 7th below, the 2nd, the 5th */
+    uint32_t i, b, nbar = (len + 15u) / 16u;
+    for (i = 16u; i < len; i++) p->s[i] = p->s[i % 16u];
+    for (i = len; i < SEQ_MAXLEN; i++) p->s[i].flags = 0;
+    for (b = 1; b < nbar; b += 2u) {             /* bars 2 and 4: an answer */
+        uint32_t n = (b == 3u ? 2u : 1u) + rnd(rng) % 2u, tries;   /* (bar 4, the end of the phrase: more) */
+        for (tries = 0; n && tries < 60u; tries++) {
+            uint32_t j = 16u * b + 8u + rnd(rng) % 8u, what = rnd(rng) % 4u;
+            seq_step_t *s = &p->s[j];
+            if (j >= len) continue;
+            if (!(s->flags & SEQ_ON)) {          /* a rest gets a short root */
+                if (what > 1u) continue;
+                s->flags = SEQ_ON; s->deg = 0; s->oct = 1; s->gate_chrom = SEQ_GATE25;
+            } else if (what == 0u && s->deg == 0) s->oct = (int8_t)(s->oct == 1 ? 2 : 1);   /* the root: an octave */
+            else if (what == 1u && s->deg != fifth) { s->deg = (int8_t)fifth; s->oct = 1; }
+            else if (what == 2u && s->deg != third) { s->deg = (int8_t)third; s->oct = 1; }
+            else if (what == 3u) s->flags = 0;   /* a note left out */
+            else continue;
+            s->flags &= (uint8_t)~SEQ_SLIDE;
+            n--;
+        }
+    }
+    if (len >= 4u && chance(rng, 70)) {          /* the turn back: the last note before the loop leads to step 1 */
+        int32_t j;
+        const int32_t *l = LEAD[rnd(rng) % 3u];
+        for (j = (int32_t)len - 1; j >= (int32_t)len - 3 && j > 0 && !(p->s[j].flags & SEQ_ON); j--) ;
+        if (j > 0 && j >= (int32_t)len - 3 && (p->s[j].flags & SEQ_ON)) { p->s[j].deg = (int8_t)l[0]; p->s[j].oct = (int8_t)l[1]; }
+        else if (chance(rng, 60)) {               /* no note near the end: one on the last step */
+            seq_step_t *s = &p->s[len - 1u];
+            s->flags = SEQ_ON; s->deg = (int8_t)l[0]; s->oct = (int8_t)l[1]; s->gate_chrom = SEQ_GATE50;
+        }
+    }
+}
+
 void seq_generate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng)
 {
     /* where notes fall: the downbeats always, beats often, 8ths sometimes, 16ths now and then (a syncopated bass);
@@ -121,13 +161,13 @@ void seq_generate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng)
     static const struct { int8_t semis, oct; uint8_t w; } NOTE[] = {
         {0, 1, 44}, {0, 2, 15}, {7, 1, 14}, {3, 1, 9}, {10, 0, 9}, {5, 1, 9}};   /* (octave 1: the root in C2..B2, where
                                                     the keyboard writes at OCT 0; octave 0 put a C root at 33 Hz) */
-    uint32_t i, j;
-    seq_clear(p, 16);
+    uint32_t i, j, len = p->len ? p->len : 16u;
+    seq_clear(p, len);                           /* (the pattern keeps its length) */
     for (i = 0; i < 16u; i++) {
         seq_step_t *s = &p->s[i];
         uint32_t r;
         if (!chance(rng, ON_PCT[i])) continue;
-        r = rnd(rng) % 100u;
+        r = i ? rnd(rng) % 100u : 0u;            /* (step 1: the root, the line's home) */
         for (j = 0; j + 1u < sizeof NOTE / sizeof NOTE[0] && r >= NOTE[j].w; j++) r -= NOTE[j].w;
         s->flags = SEQ_ON;
         s->deg = (int8_t)deg_near(k, NOTE[j].semis);   /* (TRANSP moves it, as it moves every pattern) */
@@ -139,11 +179,13 @@ void seq_generate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng)
         if ((p->s[i].flags & SEQ_ON) && (p->s[i + 1u].flags & SEQ_ON) && chance(rng, 14)
             && (p->s[i].deg != p->s[i + 1u].deg || p->s[i].oct != p->s[i + 1u].oct))
             p->s[i].flags |= SEQ_SLIDE;
+    phrase(k, p, len, rng);
 }
 
 uint32_t seq_mutate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng)
 {
     uint32_t n = 2u + rnd(rng) % 2u, done = 0, tries;
+    (void)k;                                     /* (notes are written in degrees: the key is not needed) */
     int8_t base = (p->s[0].flags & SEQ_ON) && !(p->s[0].flags & SEQ_TIE) ? p->s[0].oct : 1;   /* the anchor's octave */
     for (tries = 0; done < n && tries < 40u; tries++) {
         uint32_t i = 1u + rnd(rng) % (p->len > 1u ? p->len - 1u : 1u);   /* never the first step: the anchor */

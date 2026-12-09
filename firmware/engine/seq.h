@@ -56,6 +56,7 @@ void seq_rotate(seq_pat_t *p, int32_t dir);      /* by one step, right (dir > 0)
 void seq_clear(seq_pat_t *p, uint32_t len);
 
 /* ideas (the ARP button): rng is the caller's random state (any nonzero value to start) */
-void seq_generate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng);   /* a new 16-step bassline in the key */
+void seq_generate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng);   /* a new bassline in the key, any length: a bar
+                                                                       and a phrase made of it */
 uint32_t seq_mutate(const seq_key_t *k, seq_pat_t *p, uint32_t *rng); /* vary 2..3 steps (not step 1); how many changed */
 #endif
