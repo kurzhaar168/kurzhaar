@@ -1,6 +1,6 @@
 # Kurzhaar, der Basshund: the manual
 
-Kurzhaar turns the M-VAVE FM-1 into a monophonic bass synth with a step sequencer. This manual covers version 1.1.
+Kurzhaar turns the M-VAVE FM-1 into a monophonic bass synth with a step sequencer. This manual covers version 1.2.
 For installing, see the [README](../README.md#install).
 
 **Protect your ears.** Start with MASTER low, especially on headphones. High resonance, drive or a firmware bug can make a sudden loud sound.
