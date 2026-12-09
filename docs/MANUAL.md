@@ -3,6 +3,10 @@
 Kurzhaar turns the M-VAVE FM-1 into a monophonic bass synth with a step sequencer. This manual covers version 1.1.
 For installing, see the [README](../README.md#install).
 
+**Protect your ears.** Start with MASTER low, especially on headphones. High resonance, drive or a firmware bug can make a sudden loud sound.
+
+Kurzhaar is provided as is, without warranty, under the GPL-3.0; you use it at your own risk (see sections 15 and 16 of the [licence](../LICENSE)).
+
 1. [The panel at a glance](#1-the-panel-at-a-glance)
 2. [The screen](#2-the-screen)
 3. [Playing and patches](#3-playing-and-patches)
@@ -195,6 +199,10 @@ Press **REC** again to stop recording.
 Press **SEQ**. The white keys are now the 16 steps of the bar you are looking at (OCT− / OCT+ change the bar).
 Steps with a note have a soft light; the step playing is lit.
 
+While the pattern plays, the page follows it: in a pattern longer than 16 steps, the bar on screen and on the keys
+is the bar playing. Press OCT− / OCT+ or tap a step and the page stays on your bar, so you can edit it while the
+rest plays on; press **SEQ** (or start the sequencer again) and it follows the playback again.
+
 - **Tap a white key** to select that step. An empty step gets the last note you used.
 - **Tap the selected step again** to turn it on or off.
 - The black keys work on the selected step: ACC, SLIDE and TIE switch it, REST clears it, BACK selects the step
@@ -226,8 +234,21 @@ Press **SEQ** again for the **PATTERN** page:
 
 ## 7. Ideas: new basslines at a button
 
-- **Tap ARP:** mutate. Two or three steps of the pattern change (never the first), in key. Tap again for more.
-- **Hold ARP:** a new 16-step bassline in the key, from scratch.
+- **Tap ARP:** mutate. Two or three steps of the pattern change (never the first), in key and near the pattern's
+  octave. Tap again for more.
+- **Hold ARP:** a new bassline in the key, from scratch, as long as the pattern (its LENGTH, 1 to 64 steps).
+
+A new bassline always starts on the root, sits in the middle of the bass range (the root between C2 and B2), and
+TRANSP moves it like any pattern. A pattern longer than a bar is written as a phrase, built from its first bar:
+
+- **Bar 1** states the riff.
+- **Bar 2** answers it: the same start, with one or two things changed in its second half (a fifth or a third in
+  place of a note, the root jumping an octave, an added short note, a note left out).
+- **Bar 3** repeats bar 1.
+- **Bar 4** answers with bigger changes, as the end of the phrase.
+- **The end** usually turns back: the last note leads into step 1 (the seventh below, the second or the fifth).
+
+A length that is not whole bars (12, 24, 13...) is filled from the start of the bar, then turns back the same way.
 
 Both can be undone: hold **HOME**. Ideas work while the pattern plays, so you can keep tapping until something
 grabs you, then save it.

@@ -101,6 +101,10 @@ pip3 install mido python-rtmidi
 python3 tools/fm1_install.py kurzhaar-1.1.fwsc      # over USB; asks before it writes
 ```
 
+**Protect your ears.** Start with MASTER low, especially on headphones. High resonance, drive or a firmware bug can make a sudden loud sound.
+
+Kurzhaar is provided as is, without warranty, under the GPL-3.0; you use it at your own risk (see sections 15 and 16 of the [licence](LICENSE)).
+
 **Installing firmware is at your own risk.** To return to another firmware, or to the official one, use the
 [FM-1 Firmware Hub](https://thefirmwarehub.com) in Chrome or Edge. If Kurzhaar will not start, hold **OCT−** while
 switching on: the FM-1 starts in the USB rescue, where any firmware can be installed.

@@ -263,7 +263,7 @@ The 27 keys run F3–G5: **16 white keys, 11 black keys**.
 
 On the device a long press is not needed: holds are real holds.
 
-MIDI in also takes **program change** (the patch, 1–32), cutoff and resonance CC, notes, clock and transport. Output: the DAC's full range (+6 dB on Dinghy's default; our limiter holds the peaks). 16 factory patches (patches/*.txt, level-matched within ~2.6 dB), 32 slots.
+MIDI in also takes **program change** (the patch, 1–32), cutoff and resonance CC, notes, clock and transport. Output: Dinghy's level, a −6 dBFS ceiling on the speaker and headphones (USB audio is unaffected; our limiter holds the peaks). 16 factory patches (patches/*.txt, level-matched within ~2.6 dB), 32 slots.
 
 ## 7. Development workflow
 
@@ -296,8 +296,8 @@ MIDI in also takes **program change** (the patch, 1–32), cutoff and resonance 
 - **Headphone output quality** — **measured in M0, not a limit** (2026-11-13, Ferrofish Pulse 8AE → Apollo, test
   firmware `firmware/src/outtest.h`): THD 0.007 % at low level, 0.04 % at −1 dBFS (H2 at −70 dB), no clipping up to
   full DAC scale; audible-band noise at or below the 16-bit export's floor (≈ −100 dBFS); no hum or USB whine,
-  battery and USB-connected identical (no ground loop). Dinghy caps output at −6 dBFS of the DAC; **our output
-  stage uses the full range** (soft limiter just below full scale) for +6 dB.
+  battery and USB-connected identical (no ground loop). Dinghy caps output at −6 dBFS of the DAC; Kurzhaar
+  used the full range (+6 dB) until 2026-12, and now keeps Dinghy's cap, so a sudden loud sound stays 6 dB lower.
 - **Clock timestamp precision**: main-loop timestamps may need moving into the USB interrupt.
 - **Song Position Pointer**: `0xF2` may need adding to the platform's MIDI path.
 - **Ground loop** USB + audio — see §2.

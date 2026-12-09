@@ -17,8 +17,7 @@ static void app_idle(void);
 #define STORE_MAGIC 0x53534142u                  /* "BASS": this firmware's own store (store.h) */
 #define APP_USB_MANUFACTURER "JazzMasterT"       /* USB: the maker's name */
 #define APP_USB_PRODUCT "Kurzhaar FM-1"             /* USB: the MIDI port's name (the update loader keeps its own) */
-#define FM1_OUT_SHIFT 8                          /* the DAC's full range: +6 dB on Dinghy (our limiter holds the peaks
-                                                    below full scale; the output was measured clean to -1 dBFS) */
+/* FM1_OUT_SHIFT: Dinghy's level (platform.c, 7: a -6 dBFS ceiling on the speaker and phones); USB audio is not affected */
 static void notes_out_tick(void);
 #define APP_MIDI_OUT_TICK notes_out_tick       /* the sequencer's notes out, from the 2 kHz USB poll */
 #define FM1_USB_PRE_MASTER 1                     /* USB audio at a fixed level: MASTER is the speaker's */
